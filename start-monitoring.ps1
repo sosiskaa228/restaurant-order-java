@@ -86,7 +86,7 @@ try {
     $java = if ($env:JAVA_HOME) {
         Join-Path $env:JAVA_HOME 'bin/java.exe'
     } else {
-        (Get-Command java.exe -CommandType Application -ErrorAction Stop).Source
+        (Get-Command java.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
     }
 
     $prometheus = Get-MonitoringExecutable 'prometheus' 'prometheus.exe' `
