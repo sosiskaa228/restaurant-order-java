@@ -1,0 +1,234 @@
+{
+  "schemaVersion": 39,
+  "time": {
+    "to": "now",
+    "from": "now-15m"
+  },
+  "uid": "food-delivery-lr6",
+  "panels": [
+    {
+      "title": "Попытки оформления",
+      "datasource": {
+        "uid": "food-delivery-prometheus",
+        "type": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "min": 0,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "id": 1,
+      "gridPos": {
+        "x": 0,
+        "w": 6,
+        "h": 5,
+        "y": 0
+      },
+      "type": "stat",
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "graphMode": "none"
+      },
+      "targets": [
+        {
+          "legendFormat": "Попытки оформления",
+          "range": false,
+          "expr": "application_operations_total{job=\"food-delivery\"}",
+          "refId": "A",
+          "instant": true,
+          "datasource": {
+            "uid": "food-delivery-prometheus",
+            "type": "prometheus"
+          }
+        }
+      ]
+    },
+    {
+      "title": "Успешные операции",
+      "datasource": {
+        "uid": "food-delivery-prometheus",
+        "type": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "min": 0,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "id": 2,
+      "gridPos": {
+        "x": 6,
+        "w": 6,
+        "h": 5,
+        "y": 0
+      },
+      "type": "stat",
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "graphMode": "none"
+      },
+      "targets": [
+        {
+          "legendFormat": "Успешные операции",
+          "range": false,
+          "expr": "application_operations_success_total{job=\"food-delivery\"}",
+          "refId": "A",
+          "instant": true,
+          "datasource": {
+            "uid": "food-delivery-prometheus",
+            "type": "prometheus"
+          }
+        }
+      ]
+    },
+    {
+      "title": "Ошибки оформления",
+      "datasource": {
+        "uid": "food-delivery-prometheus",
+        "type": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "min": 0,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "id": 3,
+      "gridPos": {
+        "x": 12,
+        "w": 6,
+        "h": 5,
+        "y": 0
+      },
+      "type": "stat",
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "graphMode": "none"
+      },
+      "targets": [
+        {
+          "legendFormat": "Ошибки оформления",
+          "range": false,
+          "expr": "application_operations_error_total{job=\"food-delivery\"}",
+          "refId": "A",
+          "instant": true,
+          "datasource": {
+            "uid": "food-delivery-prometheus",
+            "type": "prometheus"
+          }
+        }
+      ]
+    },
+    {
+      "title": "Созданные заказы",
+      "datasource": {
+        "uid": "food-delivery-prometheus",
+        "type": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "min": 0,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "id": 4,
+      "gridPos": {
+        "x": 18,
+        "w": 6,
+        "h": 5,
+        "y": 0
+      },
+      "type": "stat",
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "graphMode": "none"
+      },
+      "targets": [
+        {
+          "legendFormat": "Созданные заказы",
+          "range": false,
+          "expr": "food_delivery_orders_total{job=\"food-delivery\"}",
+          "refId": "A",
+          "instant": true,
+          "datasource": {
+            "uid": "food-delivery-prometheus",
+            "type": "prometheus"
+          }
+        }
+      ]
+    },
+    {
+      "fieldConfig": {
+        "defaults": {
+          "min": 0,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 0,
+        "w": 24,
+        "h": 10,
+        "y": 5
+      },
+      "type": "timeseries",
+      "datasource": {
+        "uid": "food-delivery-prometheus",
+        "type": "prometheus"
+      },
+      "targets": [
+        {
+          "legendFormat": "Попытки оформления во времени",
+          "range": true,
+          "expr": "application_operations_total{job=\"food-delivery\"}",
+          "refId": "A",
+          "instant": false,
+          "datasource": {
+            "uid": "food-delivery-prometheus",
+            "type": "prometheus"
+          }
+        }
+      ],
+      "id": 5,
+      "title": "Попытки оформления во времени"
+    }
+  ],
+  "refresh": "5s",
+  "title": "Мониторинг доставки еды"
+}

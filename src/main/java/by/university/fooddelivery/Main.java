@@ -15,7 +15,11 @@ import java.util.Properties;
 
 public class Main {
 
-    public static void main(String[] args) {
+    public static void main(String[] args) throws IOException {
+        if (args.length == 1 && "--serve".equals(args[0])) {
+            MonitoringServer.start();
+            return;
+        }
         System.out.println("Режим сборки: " + loadDeliveryMode());
 
         OrderRepository orderRepository = new InMemoryOrderRepository();

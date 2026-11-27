@@ -1,6 +1,10 @@
 pipeline {
     agent any
 
+    options {
+        skipDefaultCheckout()
+    }
+
     parameters {
         choice(
             name: 'DELIVERY_MODE',
@@ -19,7 +23,7 @@ pipeline {
         stage('Build') {
             steps {
                 withEnv(["PATH+MAVEN=D:\\Programs\\Maven\\apache-maven-3.9.16\\bin"]) {
-                    bat 'mvn compile'
+                    bat 'mvn clean compile'
                 }
             }
         }
@@ -53,6 +57,15 @@ pipeline {
                 }
                 echo "Параметр DELIVERY_MODE = ${params.DELIVERY_MODE}"
             }
+        }
+    }
+
+    post {
+        always {
+            junit testResults: 'target/surefire-reports/TEST-*.xml', allowEmptyResults: true
+        }
+        success {
+            archiveArtifacts artifacts: 'target/food-delivery*.jar', fingerprint: true
         }
     }
 }
