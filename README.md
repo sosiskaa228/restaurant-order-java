@@ -21,7 +21,7 @@
 - [Метрики приложения](http://127.0.0.1:8081/metrics)
 - [Prometheus Targets](http://127.0.0.1:9090/targets). У цели `food-delivery` должен появиться статус `UP`.
 - [Prometheus Query](http://127.0.0.1:9090/query)
-- [Дашборд «Мониторинг доставки еды»](http://127.0.0.1:3000/d/food-delivery-lr6). При первом входе используйте `admin` / `admin`.
+- [Дашборд «Мониторинг доставки еды»](http://127.0.0.1:3000/d/food-delivery-lr6/monitoring-dostavki-edy). При первом входе используйте `admin` / `admin`.
 - В Grafana откройте **Explore**, выберите источник `Prometheus` и выполните запрос `application_operations_total`, чтобы проверить подключение.
 
 ### Запуск через Docker Desktop

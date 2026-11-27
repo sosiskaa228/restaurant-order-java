@@ -100,7 +100,8 @@ try {
     $provisioning = $grafanaSettings.GF_PATHS_PROVISIONING
     $datasources = Join-Path $provisioning 'datasources'
     $dashboards = Join-Path $provisioning 'dashboards'
-    New-Item -ItemType Directory -Path $datasources, $dashboards -Force | Out-Null
+    $grafanaDirectories = $datasources, $dashboards, $grafanaSettings.GF_PATHS_DATA, $grafanaSettings.GF_PATHS_LOGS
+    New-Item -ItemType Directory -Path $grafanaDirectories -Force | Out-Null
     (Get-Content -LiteralPath 'monitoring/grafana/provisioning/datasources/prometheus.yml' -Raw).
         Replace('http://prometheus:9090', 'http://127.0.0.1:9090') |
         Set-Content -LiteralPath (Join-Path $datasources 'prometheus.yml') -Encoding UTF8
@@ -133,7 +134,7 @@ try {
     }
     Write-Host 'Metrics:    http://127.0.0.1:8081/metrics'
     Write-Host 'Prometheus: http://127.0.0.1:9090/targets (food-delivery is UP)'
-    Write-Host 'Grafana:    http://127.0.0.1:3000/d/food-delivery-lr6'
+    Write-Host 'Grafana:    http://127.0.0.1:3000/d/food-delivery-lr6/monitoring-dostavki-edy'
     Write-Host 'Press Ctrl+C to stop the lab.'
     while ($true) {
         Start-Sleep -Seconds 1
