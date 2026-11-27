@@ -28,7 +28,8 @@ final class MonitoringServer {
     }
 
     static void start() throws IOException {
-        HttpServer server = HttpServer.create(new InetSocketAddress(PORT), 0);
+        String bindAddress = System.getProperty("metrics.bind", "0.0.0.0");
+        HttpServer server = HttpServer.create(new InetSocketAddress(bindAddress, PORT), 0);
         PrometheusMeterRegistry registry = new PrometheusMeterRegistry(PrometheusConfig.DEFAULT);
         MonitoringServer demo = new MonitoringServer(registry);
         server.createContext("/metrics", exchange -> {

@@ -4,26 +4,40 @@
 
 ## Сборка и запуск
 
-Нужны Java 17+, Maven и Docker Desktop с Linux-контейнерами. Из корня проекта:
+### Напрямую в Windows
+
+Нужны Windows x64, Java 17+, Maven и `curl.exe`. В PowerShell откройте папку ЛР6 и выполните:
+
+```powershell
+.\start-monitoring.ps1
+```
+
+Скрипт соберёт приложение и при первом запуске скачает Prometheus и Grafana. Архивы, конфигурации для Windows, логи и данные сохраняются в `.monitoring-runtime`. Если скачивание прервётся, повторите команду для продолжения загрузки. Для запуска уже собранного JAR используйте `.\start-monitoring.ps1 -SkipBuild`.
+
+После появления адресов сервисы готовы к эксперименту. Оставьте терминал открытым. Для остановки всех трёх процессов нажмите Ctrl+C.
+
+### Адреса
+
+- [Метрики приложения](http://127.0.0.1:8081/metrics)
+- [Prometheus Targets](http://127.0.0.1:9090/targets). У цели `food-delivery` должен появиться статус `UP`.
+- [Prometheus Query](http://127.0.0.1:9090/query)
+- [Дашборд «Мониторинг доставки еды»](http://127.0.0.1:3000/d/food-delivery-lr6). При первом входе используйте `admin` / `admin`.
+- В Grafana откройте **Explore**, выберите источник `Prometheus` и выполните запрос `application_operations_total`, чтобы проверить подключение.
+
+### Запуск через Docker Desktop
+
+Запустите приложение и затем контейнеры во втором терминале:
 
 ```powershell
 mvn clean compile checkstyle:check test package
 java -jar target/food-delivery-1.0-SNAPSHOT.jar --serve
 ```
 
-Во втором терминале:
-
 ```powershell
 docker compose up -d
 ```
 
-- [Метрики приложения](http://localhost:8081/metrics)
-- [Prometheus Targets](http://localhost:9090/targets). У цели `food-delivery` должен появиться статус `UP`.
-- [Prometheus Query](http://localhost:9090/query)
-- [Дашборд «Мониторинг доставки еды»](http://localhost:3000/d/food-delivery-lr6). При первом входе используйте `admin` / `admin`.
-- В Grafana откройте **Explore**, выберите источник `Prometheus` и выполните запрос `application_operations_total`, чтобы проверить подключение.
-
-Команда `docker compose down` останавливает мониторинг. Java останавливается через Ctrl+C. Запуск JAR без `--serve` показывает три консольных сценария из ЛР5.
+Команда `docker compose down` останавливает контейнеры. Java останавливается через Ctrl+C. Запуск JAR без `--serve` показывает три консольных сценария из ЛР5.
 
 ## Эксперимент
 
@@ -39,8 +53,8 @@ docker compose up -d
 Затем в локальном терминале выполните три успешных заказа по 25 BYN и один заказ на 12 BYN. Минимальная сумма заказа составляет 20 BYN.
 
 ```powershell
-1..3 | ForEach-Object { curl.exe -i -X POST http://localhost:8081/demo/orders/success }
-curl.exe -i -X POST http://localhost:8081/demo/orders/error
+1..3 | ForEach-Object { curl.exe -i -X POST http://127.0.0.1:8081/demo/orders/success }
+curl.exe -i -X POST http://127.0.0.1:8081/demo/orders/error
 ```
 
 Успешный запрос возвращает HTTP 201 и ID заказа. Ошибочный возвращает HTTP 422. Через один цикл опроса повторите запросы PromQL и обновите дашборд. После запуска нового процесса значения меняются с **0 / 0 / 0 / 0** на **4 / 3 / 1 / 3**. При продолжении эксперимента соответствующие приращения составят **+4 / +3 / +1 / +3**. На графике общее число попыток вырастет на четыре.
