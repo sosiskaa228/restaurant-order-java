@@ -3,6 +3,20 @@ param([switch]$SkipBuild)
 $ErrorActionPreference = 'Stop'
 $runtime = Join-Path $PSScriptRoot '.monitoring-runtime'
 $processes = [Collections.Generic.List[Diagnostics.Process]]::new()
+$processNames = @{}
+
+function Test-LocalPort([int]$Port) {
+    $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, $Port)
+    try {
+        $listener.ExclusiveAddressUse = $true
+        $listener.Start()
+        return $true
+    } catch [Net.Sockets.SocketException] {
+        return $false
+    } finally {
+        $listener.Stop()
+    }
+}
 
 function Get-MonitoringExecutable($Name, $ExeName, $Url, [long]$ArchiveLength) {
     $destination = Join-Path $runtime $Name
@@ -35,12 +49,16 @@ function Start-MonitoringProcess($Name, $Executable, $Arguments) {
         -RedirectStandardOutput (Join-Path $runtime "$Name.out.log") `
         -RedirectStandardError (Join-Path $runtime "$Name.err.log")
     $processes.Add($process)
+    $processNames[$process.Id] = $Name
 }
 
 function Assert-MonitoringProcesses {
     foreach ($process in $processes) {
         if ($process.HasExited) {
-            throw "Process $($process.Id) exited with code $($process.ExitCode). See logs in $runtime."
+            $name = $processNames[$process.Id]
+            $log = Join-Path $runtime "$name.err.log"
+            $message = Get-Content -LiteralPath $log -TotalCount 1 -ErrorAction SilentlyContinue
+            throw "$name (PID $($process.Id)) stopped. $message Log: $log"
         }
     }
 }
@@ -72,6 +90,18 @@ $previousSettings = @{}
 Push-Location $PSScriptRoot
 try {
     New-Item -ItemType Directory -Path $runtime -Force | Out-Null
+    foreach ($port in 9090, 3000) {
+        if (!(Test-LocalPort $port)) {
+            throw "Port $port is already in use. Close the other monitoring instance before retrying."
+        }
+    }
+    $appPort = 8081..8090 | Where-Object { Test-LocalPort $_ } | Select-Object -First 1
+    if (!$appPort) {
+        throw 'No available application port in the range 8081-8090.'
+    }
+    if ($appPort -ne 8081) {
+        Write-Host "Port 8081 is in use. The application will use port $appPort."
+    }
 
     if (!$SkipBuild) {
         & mvn -B clean package
@@ -95,7 +125,7 @@ try {
         'https://dl.grafana.com/oss/release/grafana-12.1.1.windows-amd64.zip' 278458277
 
     $prometheusConfig = Join-Path $runtime 'prometheus.yml'
-    (Get-Content -LiteralPath 'monitoring/prometheus.yml' -Raw).Replace('host.docker.internal', '127.0.0.1') |
+    (Get-Content -LiteralPath 'monitoring/prometheus.yml' -Raw).Replace('host.docker.internal:8081', "127.0.0.1:${appPort}") |
         Set-Content -LiteralPath $prometheusConfig -Encoding UTF8
     $provisioning = $grafanaSettings.GF_PATHS_PROVISIONING
     $datasources = Join-Path $provisioning 'datasources'
@@ -117,7 +147,9 @@ try {
 
     $prometheusData = Join-Path $runtime 'prometheus-data'
     $grafanaHome = Split-Path -Parent (Split-Path -Parent $grafana)
-    Start-MonitoringProcess 'application' $java @('-Dmetrics.bind=127.0.0.1', '-jar', ('"{0}"' -f $jar), '--serve')
+    Start-MonitoringProcess 'application' $java @(
+        '-Dmetrics.bind=127.0.0.1', "-Dmetrics.port=$appPort", '-jar', ('"{0}"' -f $jar), '--serve'
+    )
     Start-MonitoringProcess 'prometheus' $prometheus @(
         ('--config.file="{0}"' -f $prometheusConfig)
         ('--storage.tsdb.path="{0}"' -f $prometheusData)
@@ -132,7 +164,7 @@ try {
     Wait-MonitoringService 'Grafana' {
         (Invoke-RestMethod 'http://127.0.0.1:3000/api/health' -TimeoutSec 2).database -eq 'ok'
     }
-    Write-Host 'Metrics:    http://127.0.0.1:8081/metrics'
+    Write-Host "Metrics:    http://127.0.0.1:${appPort}/metrics"
     Write-Host 'Prometheus: http://127.0.0.1:9090/targets (food-delivery is UP)'
     Write-Host 'Grafana:    http://127.0.0.1:3000/d/food-delivery-lr6/monitoring-dostavki-edy'
     Write-Host 'Press Ctrl+C to stop the lab.'

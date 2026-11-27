@@ -29,7 +29,8 @@ final class MonitoringServer {
 
     static void start() throws IOException {
         String bindAddress = System.getProperty("metrics.bind", "0.0.0.0");
-        HttpServer server = HttpServer.create(new InetSocketAddress(bindAddress, PORT), 0);
+        int port = Integer.getInteger("metrics.port", PORT);
+        HttpServer server = HttpServer.create(new InetSocketAddress(bindAddress, port), 0);
         PrometheusMeterRegistry registry = new PrometheusMeterRegistry(PrometheusConfig.DEFAULT);
         MonitoringServer demo = new MonitoringServer(registry);
         server.createContext("/metrics", exchange -> {
@@ -46,7 +47,7 @@ final class MonitoringServer {
             registry.close();
         }));
         server.start();
-        System.out.println("Метрики: http://localhost:" + PORT + "/metrics");
+        System.out.println("Метрики: http://localhost:" + server.getAddress().getPort() + "/metrics");
     }
 
     private void placeOrder(HttpExchange exchange, String path, BigDecimal amount) throws IOException {
