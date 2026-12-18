@@ -1,12 +1,15 @@
 package by.university.fooddelivery;
 
+import by.university.fooddelivery.config.ApplicationConfig;
 import by.university.fooddelivery.model.Customer;
 import by.university.fooddelivery.model.Dish;
 import by.university.fooddelivery.model.Order;
 import by.university.fooddelivery.repository.InMemoryOrderRepository;
 import by.university.fooddelivery.service.OrderService;
+
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
+
 import io.micrometer.prometheusmetrics.PrometheusConfig;
 import io.micrometer.prometheusmetrics.PrometheusMeterRegistry;
 
@@ -17,75 +20,141 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 final class MonitoringServer {
-    private static final int PORT = 8081;
-    private static final Customer DEMO_CUSTOMER = new Customer(1, "Демо-клиент", "+375291234567");
+    private static final Customer DEMO_CUSTOMER = new Customer(
+            1,
+            "Демо-клиент",
+            "+375291234567"
+    );
 
-    private final OrderService orderService;
+    private final PrometheusMeterRegistry registry =
+            new PrometheusMeterRegistry(PrometheusConfig.DEFAULT);
+
+    private final OrderService orders;
+
     private int nextOrderId = 1;
 
-    private MonitoringServer(PrometheusMeterRegistry registry) {
-        orderService = new OrderService(new InMemoryOrderRepository(), registry);
+    private MonitoringServer(ApplicationConfig config, String token) {
+        orders = new OrderService(
+                new InMemoryOrderRepository(),
+                registry,
+                config,
+                token
+        );
     }
 
-    static void start() throws IOException {
-        String bindAddress = System.getProperty("metrics.bind", "0.0.0.0");
-        int port = Integer.getInteger("metrics.port", PORT);
-        HttpServer server = HttpServer.create(new InetSocketAddress(bindAddress, port), 0);
-        PrometheusMeterRegistry registry = new PrometheusMeterRegistry(PrometheusConfig.DEFAULT);
-        MonitoringServer demo = new MonitoringServer(registry);
-        server.createContext("/metrics", exchange -> {
-            if (accept(exchange, "/metrics", "GET")) {
-                respond(exchange, 200, "text/plain; version=0.0.4; charset=utf-8", registry.scrape());
-            }
-        });
-        server.createContext("/demo/orders/success", exchange ->
-                demo.placeOrder(exchange, "/demo/orders/success", new BigDecimal("25.00")));
-        server.createContext("/demo/orders/error", exchange ->
-                demo.placeOrder(exchange, "/demo/orders/error", new BigDecimal("12.00")));
+    static MonitoringServer start() throws IOException {
+        ApplicationConfig config = ApplicationConfig.loadSelected();
+
+        MonitoringServer monitoring = new MonitoringServer(
+                config,
+                System.getenv("ADMIN_PROMO_TOKEN")
+        );
+
+        String address = System.getProperty("metrics.bind", "0.0.0.0");
+        int port = Integer.getInteger("metrics.port", 8081);
+
+        HttpServer server = HttpServer.create(
+                new InetSocketAddress(address, port),
+                0
+        );
+
+        server.createContext("/", monitoring::handle);
+
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
             server.stop(0);
-            registry.close();
+            monitoring.registry.close();
         }));
+
         server.start();
-        System.out.println("Метрики: http://localhost:" + server.getAddress().getPort() + "/metrics");
+
+        System.out.println(
+                "Окружение мониторинга: " + config.environment()
+        );
+        System.out.println(
+                "Метрики: http://localhost:"
+                        + server.getAddress().getPort()
+                        + "/metrics"
+        );
+
+        return monitoring;
     }
 
-    private void placeOrder(HttpExchange exchange, String path, BigDecimal amount) throws IOException {
-        if (!accept(exchange, path, "POST")) {
-            return;
-        }
-        if (!exchange.getRemoteAddress().getAddress().isLoopbackAddress()) {
-            respond(exchange, 403, "text/plain; charset=utf-8", "Демо доступно локально.\n");
-            return;
-        }
-        Order order = new Order(nextOrderId++, DEMO_CUSTOMER, List.of(new Dish(1, "Обед", amount)));
-        try {
-            orderService.placeOrder(order);
-        } catch (IllegalStateException exception) {
-            respond(exchange, 422, "text/plain; charset=utf-8", exception.getMessage() + "\n");
-            return;
-        }
-        respond(exchange, 201, "text/plain; charset=utf-8", "Заказ оформлен. ID: " + order.getId() + "\n");
-    }
+    private void handle(HttpExchange exchange) throws IOException {
+        String path = exchange.getRequestURI().getPath();
+        boolean metrics = path.equals("/metrics");
 
-    private static boolean accept(HttpExchange exchange, String path, String method) throws IOException {
-        if (!path.equals(exchange.getRequestURI().getPath())) {
-            respond(exchange, 404, "text/plain; charset=utf-8", "Not found\n");
-            return false;
-        }
-        if (!method.equals(exchange.getRequestMethod())) {
+        String price = switch (path) {
+            case "/demo/orders/success" -> "25.00";
+            case "/demo/orders/error" -> "12.00";
+            default -> null;
+        };
+
+        String method = metrics ? "GET" : "POST";
+
+        if (!metrics && price == null) {
+            reply(exchange, 404, "Not found");
+        } else if (!method.equals(exchange.getRequestMethod())) {
             exchange.getResponseHeaders().set("Allow", method);
-            respond(exchange, 405, "text/plain; charset=utf-8", "Method not allowed\n");
-            return false;
+            reply(exchange, 405, "Method not allowed");
+        } else if (metrics) {
+            exchange.getResponseHeaders().set(
+                    "Content-Type",
+                    "text/plain; version=0.0.4; charset=utf-8"
+            );
+            reply(exchange, 200, registry.scrape());
+        } else if (exchange.getRemoteAddress().getAddress().isLoopbackAddress()) {
+            placeDemoOrder(exchange, new BigDecimal(price));
+        } else {
+            reply(exchange, 403, "Демо доступно локально.");
         }
-        return true;
     }
 
-    private static void respond(HttpExchange exchange, int status, String contentType, String body)
-            throws IOException {
+    private void placeDemoOrder(
+            HttpExchange exchange,
+            BigDecimal price
+    ) throws IOException {
+        Order order;
+
+        try {
+            order = submitDemoOrder(price);
+        } catch (IllegalStateException exception) {
+            reply(exchange, 422, exception.getMessage());
+            return;
+        }
+
+        reply(
+                exchange,
+                201,
+                "Заказ оформлен. ID: "
+                        + order.getId()
+                        + ". Итого с доставкой: "
+                        + orders.calculatePayableAmount(order)
+        );
+    }
+
+    synchronized Order submitDemoOrder(BigDecimal price) {
+        Order order = new Order(
+                nextOrderId++,
+                DEMO_CUSTOMER,
+                List.of(new Dish(1, "Обед", price))
+        );
+
+        return orders.placeOrder(order);
+    }
+
+    private static void reply(
+            HttpExchange exchange,
+            int status,
+            String text
+    ) throws IOException {
         try (exchange) {
-            byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
-            exchange.getResponseHeaders().set("Content-Type", contentType);
+            byte[] bytes = text.getBytes(StandardCharsets.UTF_8);
+
+            exchange.getResponseHeaders().putIfAbsent(
+                    "Content-Type",
+                    List.of("text/plain; charset=utf-8")
+            );
+
             exchange.sendResponseHeaders(status, bytes.length);
             exchange.getResponseBody().write(bytes);
         }

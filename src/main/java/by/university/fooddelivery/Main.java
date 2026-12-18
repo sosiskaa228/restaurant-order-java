@@ -1,5 +1,6 @@
 package by.university.fooddelivery;
 
+import by.university.fooddelivery.config.ApplicationConfig;
 import by.university.fooddelivery.model.Customer;
 import by.university.fooddelivery.model.Dish;
 import by.university.fooddelivery.model.Order;
@@ -7,124 +8,190 @@ import by.university.fooddelivery.repository.InMemoryOrderRepository;
 import by.university.fooddelivery.repository.OrderRepository;
 import by.university.fooddelivery.service.OrderService;
 
+import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Properties;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 public class Main {
+    private static final Logger LOG = LoggerFactory.getLogger(Main.class);
 
-    public static void main(String[] args) throws IOException {
-        if (args.length == 1 && "--serve".equals(args[0])) {
-            MonitoringServer.start();
-            return;
+    public static void main(String[] args) {
+        try {
+            System.out.println("Режим сборки: " + loadDeliveryMode());
+
+            if (args.length == 1 && "--demo".equals(args[0])) {
+                runMonitoringDemo();
+                return;
+            }
+
+            if (args.length == 1 && "--serve".equals(args[0])) {
+                MonitoringServer.start();
+                return;
+            }
+
+            if (args.length == 0
+                    || (args.length == 1 && "--config-demo".equals(args[0]))) {
+                runConfigDemo();
+                return;
+            }
+
+            throw new IllegalArgumentException(
+                    "Допустимые режимы: --config-demo, --demo, --serve"
+            );
+        } catch (IOException | IllegalArgumentException exception) {
+            LOG.error("Ошибка запуска или конфигурации: {}", exception.getMessage());
+            System.exit(1);
         }
-        System.out.println("Режим сборки: " + loadDeliveryMode());
+    }
 
-        OrderRepository orderRepository = new InMemoryOrderRepository();
-        OrderService orderService = new OrderService(orderRepository);
+    private static void runConfigDemo() throws IOException {
+        ApplicationConfig config = ApplicationConfig.loadSelected();
+
+        LOG.info(
+                "Конфигурация загружена: environment={}, minimum={}, delivery={}",
+                config.environment(),
+                config.minOrderAmount(),
+                config.deliveryCost()
+        );
+
+        String expectedEnvironment = System.getenv("APP_ENV");
+
+        if (expectedEnvironment != null
+                && !expectedEnvironment.equals(config.environment())) {
+            throw new IllegalArgumentException(
+                    "APP_ENV не совпадает с app.environment файла"
+            );
+        }
+
+        String token = System.getenv("ADMIN_PROMO_TOKEN");
+
+        OrderRepository repository = new InMemoryOrderRepository();
+        OrderService service = new OrderService(repository, config, token);
 
         Customer customer = new Customer(
                 1,
-                "Иван Иванов",
+                "Демо-клиент",
                 "+375291234567"
         );
 
-        demonstrateOrderAboveMinimum(orderService, customer);
-        demonstrateOrderEqualToMinimum(orderService, customer);
-        demonstrateOrderBelowMinimum(orderService, orderRepository, customer);
+        List<BigDecimal> amounts = List.of(
+                new BigDecimal("15.00"),
+                new BigDecimal("25.00")
+        );
 
-        System.out.println("\nВсе оформленные заказы:");
-        orderRepository.findAll().forEach(System.out::println);
-    }
+        long id = 1;
 
-    private static void demonstrateOrderAboveMinimum(
-            OrderService orderService,
-            Customer customer
-    ) {
-        System.out.println("Сценарий 1: сумма больше минимума");
+        for (BigDecimal amount : amounts) {
+            System.out.println();
+            System.out.println("Проверка заказа на " + amount + " BYN");
 
-        try {
             Order order = new Order(
-                    1,
+                    id++,
                     customer,
                     List.of(
-                            new Dish(1, "Пицца Пепперони", new BigDecimal("18.50")),
-                            new Dish(2, "Кола", new BigDecimal("3.00"))
+                            new Dish(1, "Тестовый обед", amount)
                     )
             );
 
-            Order savedOrder = orderService.placeOrder(order);
-            System.out.println("Успех: заказ оформлен.");
-            System.out.println(savedOrder);
-        } catch (IllegalArgumentException | IllegalStateException exception) {
-            System.out.println("Ошибка: " + exception.getMessage());
+            try {
+                service.placeOrder(order);
+
+                System.out.println("Заказ оформлен.");
+                System.out.println("Стоимость блюд: " + amount + " BYN");
+                System.out.println(
+                        "Стоимость доставки: "
+                                + config.deliveryCost()
+                                + " BYN"
+                );
+                System.out.println(
+                        "Итого с доставкой: "
+                                + service.calculatePayableAmount(order)
+                                + " BYN"
+                );
+                System.out.println(
+                        "Итого после административного промокода: "
+                                + service.applyAdminPromo(order, token)
+                                + " BYN"
+                );
+            } catch (IllegalStateException exception) {
+                System.out.println("Отказ: " + exception.getMessage());
+            }
         }
+
+        System.out.println();
+        System.out.println(
+                "Количество оформленных заказов: "
+                        + repository.findAll().size()
+        );
     }
 
-    private static void demonstrateOrderEqualToMinimum(
-            OrderService orderService,
-            Customer customer
-    ) {
-        System.out.println("\nСценарий 2: сумма равна минимуму");
+    private static void runMonitoringDemo() throws IOException {
+        MonitoringServer monitoring = MonitoringServer.start();
 
-        try {
-            Order order = new Order(
-                    2,
-                    customer,
-                    List.of(new Dish(3, "Маленькая пицца", new BigDecimal("20.00")))
-            );
+        BufferedReader input = new BufferedReader(
+                new InputStreamReader(System.in)
+        );
 
-            Order savedOrder = orderService.placeOrder(order);
-            System.out.println("Успех: заказ оформлен.");
-            System.out.println(savedOrder);
-        } catch (IllegalArgumentException | IllegalStateException exception) {
-            System.out.println("Ошибка: " + exception.getMessage());
-        }
-    }
+        System.out.println("Введите demo, чтобы выполнить три заказа.");
 
-    private static void demonstrateOrderBelowMinimum(
-            OrderService orderService,
-            OrderRepository orderRepository,
-            Customer customer
-    ) {
-        System.out.println("\nСценарий 3: сумма меньше минимума");
+        String command;
 
-        try {
-            Order order = new Order(
-                    3,
-                    customer,
-                    List.of(
-                            new Dish(4, "Кофе", new BigDecimal("4.50")),
-                            new Dish(5, "Десерт", new BigDecimal("8.00"))
-                    )
-            );
+        while ((command = input.readLine()) != null) {
+            if (!"demo".equalsIgnoreCase(command.trim())) {
+                System.out.println("Введите demo.");
+                continue;
+            }
 
-            orderService.placeOrder(order);
-            System.out.println("Ошибка логики: заказ не должен был оформиться.");
-        } catch (IllegalStateException exception) {
-            System.out.println("Ожидаемый отказ: " + exception.getMessage());
+            demonstrateMonitoredOrder(monitoring, "25.00");
+            demonstrateMonitoredOrder(monitoring, "20.00");
+            demonstrateMonitoredOrder(monitoring, "12.00");
+
             System.out.println(
-                    "Заказ сохранён в хранилище: "
-                            + orderRepository.findById(3).isPresent()
+                    "Обновите /metrics. Для повтора снова введите demo."
             );
-        } catch (IllegalArgumentException exception) {
-            System.out.println("Ошибка: " + exception.getMessage());
         }
     }
 
-    private static String loadDeliveryMode() {
+    private static void demonstrateMonitoredOrder(
+            MonitoringServer monitoring,
+            String price
+    ) {
+        try {
+            Order order = monitoring.submitDemoOrder(
+                    new BigDecimal(price)
+            );
+
+            System.out.println(
+                    "Заказ "
+                            + order.getId()
+                            + " на "
+                            + price
+                            + " BYN принят."
+            );
+        } catch (IllegalStateException exception) {
+            System.out.println(
+                    "Ожидаемый отказ: " + exception.getMessage()
+            );
+        }
+    }
+
+    private static String loadDeliveryMode() throws IOException {
         try (InputStream input = Main.class.getResourceAsStream("/application.properties")) {
             if (input == null) {
                 return "day";
             }
+
             Properties properties = new Properties();
             properties.load(input);
+
             return properties.getProperty("delivery.mode", "day");
-        } catch (IOException exception) {
-            return "day";
         }
     }
 }
-

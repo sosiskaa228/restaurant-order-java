@@ -1,6 +1,8 @@
 package by.university.fooddelivery.service;
 
+import by.university.fooddelivery.config.ApplicationConfig;
 import by.university.fooddelivery.model.Order;
+import by.university.fooddelivery.model.OrderStatus;
 import by.university.fooddelivery.repository.OrderRepository;
 
 import io.micrometer.core.instrument.Counter;
@@ -16,23 +18,43 @@ import org.slf4j.LoggerFactory;
 public class OrderService {
     private static final Logger LOG = LoggerFactory.getLogger(OrderService.class);
 
-    public static final BigDecimal MIN_ORDER_AMOUNT = new BigDecimal("20.00");
-
     private final OrderRepository orderRepository;
+    private final ApplicationConfig config;
+    private final String adminToken;
+
     private final Counter operations;
     private final Counter successes;
     private final Counter errors;
     private final Counter createdOrders;
 
-    public OrderService(OrderRepository orderRepository) {
-        this(orderRepository, new SimpleMeterRegistry());
+    public OrderService(
+            OrderRepository orderRepository,
+            ApplicationConfig config,
+            String adminToken
+    ) {
+        this(orderRepository, new SimpleMeterRegistry(), config, adminToken);
     }
 
-    public OrderService(OrderRepository orderRepository, MeterRegistry registry) {
+    public OrderService(
+            OrderRepository orderRepository,
+            MeterRegistry registry,
+            ApplicationConfig config,
+            String adminToken
+    ) {
         this.orderRepository = Objects.requireNonNull(
                 orderRepository,
                 "Репозиторий заказов не должен быть null."
         );
+        this.config = Objects.requireNonNull(
+                config,
+                "Конфигурация обязательна."
+        );
+
+        if (adminToken == null || adminToken.isBlank()) {
+            throw new IllegalArgumentException("Не задан ADMIN_PROMO_TOKEN");
+        }
+
+        this.adminToken = adminToken;
 
         operations = registry.counter("application.operations");
         successes = registry.counter("application.operations.success");
@@ -42,16 +64,21 @@ public class OrderService {
 
     public Order placeOrder(Order order) {
         operations.increment();
+
         Order savedOrder;
+
         try {
             savedOrder = validateAndSave(order);
         } catch (RuntimeException exception) {
             errors.increment();
             throw exception;
         }
+
         successes.increment();
         createdOrders.increment();
+
         LOG.info("Order placed successfully, id={}", savedOrder.getId());
+
         return savedOrder;
     }
 
@@ -65,11 +92,16 @@ public class OrderService {
 
         BigDecimal totalAmount = order.calculateTotalAmount();
 
-        if (totalAmount.compareTo(MIN_ORDER_AMOUNT) < 0) {
-            LOG.warn("Order total is below the minimum, id={}, total={}", order.getId(), totalAmount);
+        if (totalAmount.compareTo(config.minOrderAmount()) < 0) {
+            LOG.warn(
+                    "Order total is below the minimum, id={}, total={}",
+                    order.getId(),
+                    totalAmount
+            );
+
             throw new IllegalStateException(
                     "Невозможно оформить заказ. Минимальная сумма заказа: "
-                            + MIN_ORDER_AMOUNT
+                            + config.minOrderAmount()
                             + " BYN. Текущая сумма: "
                             + totalAmount
                             + " BYN."
@@ -77,6 +109,41 @@ public class OrderService {
         }
 
         order.markCreated();
+
         return orderRepository.save(order);
+    }
+
+    public BigDecimal calculatePayableAmount(Order order) {
+        requireCreated(order);
+
+        return order.calculateTotalAmount().add(config.deliveryCost());
+    }
+
+    public BigDecimal applyAdminPromo(Order order, String providedToken) {
+        if (!adminToken.equals(providedToken)) {
+            LOG.warn("Administrative promo rejected: invalid credentials");
+
+            throw new SecurityException(
+                    "Нет доступа к административному промокоду"
+            );
+        }
+
+        requireCreated(order);
+
+        LOG.info(
+                "Administrative promo applied, order id={}",
+                order.getId()
+        );
+
+
+        return order.calculateTotalAmount();
+    }
+
+    private void requireCreated(Order order) {
+        if (order == null || order.getStatus() != OrderStatus.CREATED) {
+            throw new IllegalStateException(
+                    "Расчет доступен только для оформленного заказа"
+            );
+        }
     }
 }
