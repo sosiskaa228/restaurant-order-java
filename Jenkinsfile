@@ -1,6 +1,10 @@
 pipeline {
     agent any
 
+    environment {
+        JAVA_TOOL_OPTIONS = '-Dfile.encoding=UTF-8 -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8'
+    }
+
     options {
         skipDefaultCheckout()
     }
@@ -45,7 +49,7 @@ pipeline {
                 withEnv([
                     "PATH+MAVEN=D:\\Programs\\Maven\\apache-maven-3.9.16\\bin"
                 ]) {
-                    bat 'mvn clean compile'
+                    bat(encoding: 'UTF-8', script: '@echo off\r\nchcp 65001 >nul\r\nmvn clean compile')
                 }
             }
         }
@@ -55,7 +59,7 @@ pipeline {
                 withEnv([
                     "PATH+MAVEN=D:\\Programs\\Maven\\apache-maven-3.9.16\\bin"
                 ]) {
-                    bat 'mvn checkstyle:check'
+                    bat(encoding: 'UTF-8', script: '@echo off\r\nchcp 65001 >nul\r\nmvn checkstyle:check')
                 }
             }
         }
@@ -65,7 +69,7 @@ pipeline {
                 withEnv([
                     "PATH+MAVEN=D:\\Programs\\Maven\\apache-maven-3.9.16\\bin"
                 ]) {
-                    bat 'mvn test'
+                    bat(encoding: 'UTF-8', script: '@echo off\r\nchcp 65001 >nul\r\nmvn test')
                 }
             }
         }
@@ -77,9 +81,9 @@ pipeline {
                 ]) {
                     script {
                         if (params.DELIVERY_MODE == 'night') {
-                            bat 'mvn package -DskipTests -Pnight'
+                            bat(encoding: 'UTF-8', script: '@echo off\r\nchcp 65001 >nul\r\nmvn package -DskipTests -Pnight')
                         } else {
-                            bat 'mvn package -DskipTests'
+                            bat(encoding: 'UTF-8', script: '@echo off\r\nchcp 65001 >nul\r\nmvn package -DskipTests')
                         }
                     }
                 }
@@ -105,10 +109,11 @@ pipeline {
                                 variable: 'ADMIN_PROMO_TOKEN'
                             )
                         ]) {
-                            bat '''
+                            bat(encoding: 'UTF-8', script: '''
 @echo off
+chcp 65001 >nul
 java "-Dapp.config=config/%APP_ENV%.properties" -jar "%APP_JAR%" --config-demo
-'''
+''')
                         }
                     }
                 }
